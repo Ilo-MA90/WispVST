@@ -1,1 +1,65 @@
+name: Build Wisp
 
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  build-mac:
+    runs-on: macos-15-intel
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v5
+
+      - name: Build AU + VST3 (Apple Silicon + Intel)
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+
+      - name: Collect plugins
+        run: |
+          set -ex
+          AU="$(find build -maxdepth 6 -path '*_artefacts*' -name '*.component' | head -1)"
+          VST3="$(find build -maxdepth 6 -path '*_artefacts*' -name '*.vst3' | head -1)"
+          test -n "$AU" && test -n "$VST3"
+          mkdir -p "pkgroot/Library/Audio/Plug-Ins/Components" "pkgroot/Library/Audio/Plug-Ins/VST3"
+          cp -R "$AU" "pkgroot/Library/Audio/Plug-Ins/Components/"
+          cp -R "$VST3" "pkgroot/Library/Audio/Plug-Ins/VST3/"
+          codesign --force --deep --sign - "pkgroot/Library/Audio/Plug-Ins/Components/"*.component
+          codesign --force --deep --sign - "pkgroot/Library/Audio/Plug-Ins/VST3/"*.vst3
+
+      - name: Check the AU passes Apple's validation (what Logic runs)
+        continue-on-error: true
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R pkgroot/Library/Audio/Plug-Ins/Components/*.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 3
+          auval -v aumu Wisp BdVm
+
+      - name: Make installer (.pkg)
+        run: |
+          set -ex
+          pkgbuild --analyze --root pkgroot components.plist
+          i=0
+          while /usr/libexec/PlistBuddy -c "Print :$i" components.plist >/dev/null 2>&1; do
+            /usr/libexec/PlistBuddy -c "Delete :$i:BundleIsRelocatable" components.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$i:BundleIsRelocatable bool false" components.plist
+            i=$((i+1))
+          done
+          mkdir -p scripts
+          printf '#!/bin/sh\nkillall -9 AudioComponentRegistrar 2>/dev/null\nexit 0\n' > scripts/postinstall
+          chmod +x scripts/postinstall
+          pkgbuild --root pkgroot --component-plist components.plist --scripts scripts --identifier com.bdv.wisp --version "1.0.${{ github.run_number }}" --install-location / "Wisp-Installer.pkg"
+          ditto -c -k --keepParent pkgroot/Library/Audio/Plug-Ins Wisp-Plugins.zip
+
+      - name: Save the download (private, on this run's page)
+        uses: actions/upload-artifact@v5
+        with:
+          name: Wisp-mac
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            Wisp-Installer.pkg
+            Wisp-Plugins.zip
