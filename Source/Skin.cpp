@@ -183,7 +183,13 @@ SectionLayout makeSection (const char* title, int lamp, juce::Rectangle<float> b
     return makeSectionIn (title, lamp, box, { box.getX() + 8.0f, box.getY() + 16.0f, box.getWidth() - 16.0f, box.getHeight() - 24.0f }, std::move (rows));
 }
 
-const juce::StringArray* stepNames (int) { return nullptr; }
+// a switch that names its positions: PITCH stays FIXED or goes FREE with the tape speed
+const juce::StringArray* stepNames (int param)
+{
+    static const juce::StringArray pitch { "FIXED", "FREE" };
+    if (param >= Params::shadowBase && (param - Params::shadowBase) % Params::perShadow == Params::sTape) return &pitch;
+    return nullptr;
+}
 } // namespace
 
 //==============================================================================
@@ -876,25 +882,46 @@ void drawRubberButton (juce::Graphics& g, juce::Rectangle<float> r, bool down, c
     g.setColour (juce::Colours::black.withAlpha (0.35f));
     g.fillRoundedRectangle (r.expanded (1.5f).translated (0.0f, 1.0f), 5.0f);
     const auto cap = r.translated (0.0f, down ? 1.0f : 0.0f);
-    juce::ColourGradient cg (juce::Colour (down ? 0xff4a4d52 : 0xff5d6168), 0.0f, cap.getY(), juce::Colour (0xff2e3034), 0.0f, cap.getBottom(), false);
+    // old white plastic, gone a little ivory with age; a pressed key sits lower and catches less light
+    juce::ColourGradient cg (juce::Colour (down ? 0xffd9d2c1 : 0xffece6d6), 0.0f, cap.getY(),
+                             juce::Colour (down ? 0xffb3aa95 : 0xffc6bda8), 0.0f, cap.getBottom(), false);
     g.setGradientFill (cg);
     g.fillRoundedRectangle (cap, 4.5f);
+    {
+        // years of fingers: grime worked into the edges, a warmer yellowing towards one end, and fine specks
+        juce::Graphics::ScopedSaveState ss (g);
+        juce::Path clip; clip.addRoundedRectangle (cap, 4.5f);
+        g.reduceClipRegion (clip);
+        const auto seed = (juce::uint32) (cap.getX() * 7.0f + cap.getY() * 131.0f);
+        const auto rnd = [seed] (int i) { juce::uint32 h = seed * 2654435761u + (juce::uint32) i * 40503u; h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (float) (h & 0xffff) / 65535.0f; };
+        juce::ColourGradient yellow (juce::Colour (0xffb89a5a).withAlpha (0.10f + 0.08f * rnd (1)), rnd (2) > 0.5f ? cap.getRight() : cap.getX(), cap.getY(),
+                                     juce::Colour (0xffb89a5a).withAlpha (0.0f), cap.getCentreX(), cap.getCentreY(), true);
+        g.setGradientFill (yellow);
+        g.fillRect (cap);
+        g.setColour (juce::Colour (0xff4a4134).withAlpha (0.22f));
+        g.drawRoundedRectangle (cap.reduced (0.8f), 4.0f, 1.6f);
+        for (int i = 0; i < 9; ++i)
+        {
+            g.setColour (juce::Colour (0xff3b342a).withAlpha (0.10f + 0.18f * rnd (10 + i)));
+            g.fillEllipse (cap.getX() + 3.0f + rnd (30 + i) * (cap.getWidth() - 6.0f), cap.getY() + 2.0f + rnd (50 + i) * (cap.getHeight() - 4.0f), 0.9f, 0.9f);
+        }
+    }
     // soft moulded sheen fading down the cap, and a fine bright top edge
-    juce::ColourGradient sheen (juce::Colours::white.withAlpha (down ? 0.05f : 0.13f), 0.0f, cap.getY(),
-                                juce::Colours::white.withAlpha (0.0f), 0.0f, cap.getY() + cap.getHeight() * 0.6f, false);
+    juce::ColourGradient sheen (juce::Colours::white.withAlpha (down ? 0.12f : 0.35f), 0.0f, cap.getY(),
+                                juce::Colours::white.withAlpha (0.0f), 0.0f, cap.getY() + cap.getHeight() * 0.55f, false);
     g.setGradientFill (sheen);
     g.fillRoundedRectangle (cap.reduced (1.0f), 4.0f);
-    g.setColour (juce::Colours::white.withAlpha (down ? 0.08f : 0.2f));
+    g.setColour (juce::Colours::white.withAlpha (down ? 0.3f : 0.65f));
     g.drawLine (cap.getX() + 5.0f, cap.getY() + 0.8f, cap.getRight() - 5.0f, cap.getY() + 0.8f, 0.7f);
-    g.setColour (juce::Colours::black.withAlpha (0.5f));
-    g.drawRoundedRectangle (cap, 4.5f, 0.6f);
+    g.setColour (juce::Colour (0xff2a241c).withAlpha (0.55f));
+    g.drawRoundedRectangle (cap, 4.5f, 0.7f);
     // the legend moulded into the key: tight lettering, truly centred, with a dark lip under it
     const auto f = heavyFont (9.0f).withExtraKerningFactor (0.06f);
     g.setFont (f);
     const auto tr = cap.translated (0.0f, -0.5f);
-    g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.drawText (text, tr.translated (0.0f, 1.0f), juce::Justification::centred, false);
-    g.setColour (juce::Colour (0xffece8dc));
+    g.setColour (juce::Colours::white.withAlpha (0.5f));
+    g.drawText (text, tr.translated (0.0f, 0.8f), juce::Justification::centred, false);
+    g.setColour (juce::Colour (0xff2b2620));
     g.drawText (text, tr, juce::Justification::centred, false);
 }
 
@@ -1096,7 +1123,7 @@ std::vector<SectionLayout> buildSections()
         const float x = 46.0f + (float) (k % 4) * (stripW + stripGap);   // four to a page
         const auto p = [k] (ShadowField f) { return shadowParam (k, f); };
         all.push_back (makeSectionIn ("", k, { x, stripY, stripW, stripH }, { x + 8.0f, stripY + 22.0f, stripW - 16.0f, stripH - 30.0f }, {
-            { { p (sOn), "ON", K::Toggle }, { p (sWave), "WAVE", K::Selector }, { p (sTape), "TAPE", K::Toggle } },
+            { { p (sOn), "ON", K::Toggle }, { p (sWave), "WAVE", K::Selector }, { p (sTape), "PITCH", K::Toggle } },
             { { p (sCoarse), "COARSE", K::Knob }, { p (sFine), "FINE", K::Knob }, { p (sLevel), "LEVEL", K::Knob } },
             { { p (sDelay), "DELAY", K::Selector }, { p (sSpeed), "SPEED", K::Knob }, { p (sRepeats), "REPEATS", K::Selector } },
             { { p (sFollow), "FOLLOWS", K::Selector }, { p (sTone), "TONE", K::Knob }, { p (sPan), "PAN", K::Knob } } }));
@@ -1110,7 +1137,7 @@ std::vector<SectionLayout> buildSections()
         { { attack, "ATTACK", K::Knob }, { decay, "DECAY", K::Knob }, { sustain, "SUSTAIN", K::Knob }, { release, "RELEASE", K::Knob } } }));
     all.push_back (makeSection ("FILTER", -2, { 480.0f, 294.0f, 354.0f, 194.0f }, {
         { { cutoff, "CUTOFF", K::Knob }, { resonance, "RESONANCE", K::Knob }, { drift, "DRIFT", K::Knob } } }));
-    all.push_back (makeSection ("SPACE", -2, { 844.0f, 294.0f, 350.0f, 194.0f }, {
+    all.push_back (makeSection ("OUTPUT", -2, { 844.0f, 294.0f, 350.0f, 194.0f }, {
         { { spring, "SPRING", K::Knob }, { wow, "WOW", K::Knob }, { master, "MASTER", K::Knob } } }));
     knobCap = 92.0f;
     return all;
@@ -1517,9 +1544,10 @@ void drawLitKey (juce::Graphics& g, juce::Rectangle<float> r, const juce::String
     const auto f = heavyFont (9.0f).withExtraKerningFactor (0.08f);
     g.setFont (f);
     const auto tr = cap.withTrimmedLeft (18.0f).translated (0.0f, -0.5f);
-    g.setColour (juce::Colours::black.withAlpha (0.55f));
-    g.drawText (text, tr.translated (0.0f, 1.0f), juce::Justification::centred, false);
-    g.setColour (lit ? juce::Colour (0xfffff2d6) : juce::Colour (0xffcfcabe));
+    // printed legend on the white plastic: dark ink, a touch blacker on the chosen key
+    g.setColour (juce::Colours::white.withAlpha (0.5f));
+    g.drawText (text, tr.translated (0.0f, 0.8f), juce::Justification::centred, false);
+    g.setColour (lit ? juce::Colour (0xff1c1915) : juce::Colour (0xff3d372f));
     g.drawText (text, tr, juce::Justification::centred, false);
 }
 

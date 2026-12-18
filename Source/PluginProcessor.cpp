@@ -75,7 +75,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout WispProcessor::createLayout(
         const auto& d = shadowDefaults[k];
         const juce::String n = "Osc " + juce::String (k + 1) + " ";
         p.push_back (toggle (shadowParam (k, sOn), n + "On", d.on));
-        p.push_back (toggle (shadowParam (k, sTape), n + "Tape", d.tape));
+        p.push_back (toggle (shadowParam (k, sTape), n + "Pitch Free", d.tape));
         p.push_back (choice (shadowParam (k, sDelay), n + "Delay", delayNames, d.delay));
         p.push_back (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id (shadowParam (k, sSpeed)), 1 }, n + "Speed",
                                                                   juce::NormalisableRange<float> (-1.0f, 1.0f), d.speed,
